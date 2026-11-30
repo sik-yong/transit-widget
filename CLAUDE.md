@@ -36,6 +36,6 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## PoC 대상
 
-- 버스: 시험정류장 정류소, 30번 노선 (GBIS)
+- 버스: 시험정류장 정류소, 시험노선번 마을버스 (GBIS, routeId 000000009, stationId 000000001 종점A 방면 seq 11 / 000000002 종점B 방면 seq 38)
 - 지하철: 수인분당선 시험역 양방향 (서울 TOPIS), 인접역1·인접역2 및 서울 내 역과 대조
 - 기기: Galaxy S26 Ultra (홈, 기본 잠금화면, LockStar, AOD)
