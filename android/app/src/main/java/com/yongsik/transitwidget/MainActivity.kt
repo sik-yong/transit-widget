@@ -30,7 +30,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(56), dp(20), dp(24))
         }
-        root.addView(text("출퇴근 위젯", 26f, Ui.INK, bold = true))
+        root.addView(text("출퇴근 위젯", 30f, Ui.INK, bold = true))
         root.addView(text("위젯에 보여 줄 정류장·역을 최대 ${WidgetStore.MAX_FAVORITES}개까지 저장합니다. 위에 있는 것부터 표시됩니다.", 14f, Ui.INK_DIM).apply {
             setPadding(0, dp(6), 0, dp(20))
         })
@@ -73,7 +73,7 @@ class MainActivity : Activity() {
                 if (i < favs.size - 1) addView(small("▼", "아래로") { move(f.id, 1) })
                 addView(small("삭제", "삭제") { remove(f.id) })
             }
-            list.addView(lineRow(f.title, f.direction, LineColors.forKey(f.lineKey), controls))
+            list.addView(lineRow(LineColors.place(f.title), f.direction, LineColors.forKey(f.lineKey), controls, LineColors.badge(f.lineKey, f.title)))
             list.addView(gap(8))
         }
         val full = favs.size >= WidgetStore.MAX_FAVORITES

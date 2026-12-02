@@ -11,6 +11,7 @@ import java.util.UUID
 
 /** 위젯 한 행에 표시할 내용. */
 data class Row(
+    val badge: String,
     val title: String,
     val sub: String,
     val value: String,
@@ -109,7 +110,8 @@ object WidgetStore {
         val p = prefs(ctx)
         return favorites(ctx).map { f ->
             Row(
-                title = f.title,
+                badge = LineColors.badge(f.lineKey, f.title),
+                title = LineColors.place(f.title),
                 sub = p.getString("f_${f.id}_sub", null) ?: f.direction,
                 value = p.getString("f_${f.id}_value", null) ?: "갱신 필요",
                 color = LineColors.forKey(f.lineKey),

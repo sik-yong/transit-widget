@@ -41,7 +41,7 @@ class SearchActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(56), dp(20), dp(24))
         }
-        root.addView(text("즐겨찾기 추가", 24f, Ui.INK, bold = true))
+        root.addView(text("즐겨찾기 추가", 28f, Ui.INK, bold = true))
         root.addView(gap(16))
 
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -56,8 +56,8 @@ class SearchActivity : Activity() {
             textSize = 17f
             setTextColor(Ui.INK)
             setHintTextColor(Ui.INK_DIM)
-            background = rounded(Ui.SURFACE, dp(14).toFloat())
-            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = rounded(Ui.SURFACE, dp(16).toFloat())
+            setPadding(dp(16), dp(16), dp(16), dp(16))
             isSingleLine = true
             imeOptions = EditorInfo.IME_ACTION_SEARCH
             setOnEditorActionListener { _, action, event ->
@@ -82,9 +82,9 @@ class SearchActivity : Activity() {
 
     private fun setMode(m: Mode) {
         mode = m
-        busTab.background = rounded(if (m == Mode.BUS) Ui.ACCENT else Ui.SURFACE, dp(14).toFloat())
+        busTab.background = rounded(if (m == Mode.BUS) Ui.ACCENT else Ui.SURFACE_HI, dp(16).toFloat())
         busTab.setTextColor(if (m == Mode.BUS) Ui.BG else Ui.INK)
-        subwayTab.background = rounded(if (m == Mode.SUBWAY) Ui.ACCENT else Ui.SURFACE, dp(14).toFloat())
+        subwayTab.background = rounded(if (m == Mode.SUBWAY) Ui.ACCENT else Ui.SURFACE_HI, dp(16).toFloat())
         subwayTab.setTextColor(if (m == Mode.SUBWAY) Ui.BG else Ui.INK)
         input.hint = if (m == Mode.BUS) "정류장 이름 (예: 시험정류장)" else "역 이름 (예: 시험역)"
         results.removeAllViews()
@@ -133,7 +133,8 @@ class SearchActivity : Activity() {
             for (i in 0 until items.length()) {
                 val r = items.getJSONObject(i)
                 val lineKey = "$provider:${r.optString("routeType")}"
-                addRow(lineRow(r.optString("routeName"), r.optString("direction").takeIf { it != "null" }, LineColors.forKey(lineKey)) {
+                val direction = r.optString("direction").takeIf { it.isNotBlank() && it != "null" } ?: "방향 정보 없음"
+                addRow(lineRow(direction, r.optString("routeTypeName").takeIf { it.isNotBlank() && it != "null" }, LineColors.forKey(lineKey), badgeLabel = r.optString("routeName")) {
                     saveBus(stop, r, lineKey)
                 })
             }
@@ -157,7 +158,8 @@ class SearchActivity : Activity() {
 
     private fun addSubwayStation(st: JSONObject) {
         val subwayId = st.optString("subwayId")
-        addRow(lineRow(st.optString("name"), st.optString("line"), LineColors.forKey("subway:$subwayId")) { loadDirections(st) })
+        val key = "subway:$subwayId"
+        addRow(lineRow(st.optString("name"), st.optString("line"), LineColors.forKey(key), badgeLabel = LineColors.badge(key, st.optString("line"))) { loadDirections(st) })
     }
 
     private fun loadDirections(st: JSONObject) {
@@ -167,7 +169,8 @@ class SearchActivity : Activity() {
             show("${st.optString("line")} ${st.optString("name")} · 방향을 고르세요")
             for (i in 0 until items.length()) {
                 val d = items.getJSONObject(i)
-                addRow(lineRow(d.optString("label"), null, LineColors.forKey("subway:$subwayId")) {
+                val key = "subway:$subwayId"
+                addRow(lineRow(d.optString("label"), null, LineColors.forKey(key), badgeLabel = LineColors.badge(key, st.optString("line"))) {
                     val request = JSONObject().put("provider", "seoul_subway").put("station", st.optString("station"))
                         .put("subwayId", subwayId).put("updnLine", d.optString("updnLine"))
                     save(Favorite.create("${st.optString("line")} · ${st.optString("name")}", d.optString("label"), "subway:$subwayId", request))

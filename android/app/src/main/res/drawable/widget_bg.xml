@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 밤 승강장 남색 #1E2A36, 60% 불투명(0x99) -->
+<!-- 깊은 남색 #0E1621, 60% 불투명(0x99). 밝은 배경화면에서도 흰 글자 대비를 확보 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <solid android:color="#991E2A36" />
-    <corners android:radius="22dp" />
+    <solid android:color="#990E1621" />
+    <corners android:radius="24dp" />
 </shape>

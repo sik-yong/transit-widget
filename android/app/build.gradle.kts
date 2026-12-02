@@ -11,8 +11,8 @@ android {
         applicationId = "com.yongsik.transitwidget"
         minSdk = 31
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.3-favorites"
+        versionCode = 4
+        versionName = "0.4-design"
     }
 
     compileOptions {

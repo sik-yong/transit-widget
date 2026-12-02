@@ -6,6 +6,12 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Typeface
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.RelativeSizeSpan
+import android.text.style.StyleSpan
 import android.os.Bundle
 import android.util.SizeF
 import android.view.View
@@ -49,15 +55,16 @@ class TransitWidgetProvider : AppWidgetProvider() {
     companion object {
         const val ACTION_REFRESH = "com.yongsik.transitwidget.REFRESH"
 
-        // 위아래 여백 24dp + 새로고침 줄 28dp
-        private const val HEADER_DP = 52f
+        // 위아래 여백 16dp + 머리줄(둥근 버튼) 30dp
+        private const val HEADER_DP = 46f
+        // 한 행: 제목+방면 두 줄(약 36dp)과 큰 숫자(글꼴 여백 제거). 4행 = 206dp
         private const val ROW_DP = 40f
 
         private val ROW_IDS = listOf(
-            intArrayOf(R.id.row1, R.id.row1_title, R.id.row1_sub, R.id.row1_value, R.id.row1_bar),
-            intArrayOf(R.id.row2, R.id.row2_title, R.id.row2_sub, R.id.row2_value, R.id.row2_bar),
-            intArrayOf(R.id.row3, R.id.row3_title, R.id.row3_sub, R.id.row3_value, R.id.row3_bar),
-            intArrayOf(R.id.row4, R.id.row4_title, R.id.row4_sub, R.id.row4_value, R.id.row4_bar),
+            intArrayOf(R.id.row1, R.id.row1_title, R.id.row1_sub, R.id.row1_value, R.id.row1_badge),
+            intArrayOf(R.id.row2, R.id.row2_title, R.id.row2_sub, R.id.row2_value, R.id.row2_badge),
+            intArrayOf(R.id.row3, R.id.row3_title, R.id.row3_sub, R.id.row3_value, R.id.row3_badge),
+            intArrayOf(R.id.row4, R.id.row4_title, R.id.row4_sub, R.id.row4_value, R.id.row4_badge),
         )
 
         fun renderAll(ctx: Context) {
@@ -90,8 +97,10 @@ class TransitWidgetProvider : AppWidgetProvider() {
                     v.setViewVisibility(ids[0], View.VISIBLE)
                     v.setTextViewText(ids[1], r.title)
                     v.setTextViewText(ids[2], r.sub)
-                    v.setTextViewText(ids[3], r.value)
-                    v.setInt(ids[4], "setColorFilter", r.color)
+                    v.setTextViewText(ids[3], styledValue(r.value))
+                    v.setTextViewText(ids[4], r.badge)
+                    v.setColorStateList(ids[4], "setBackgroundTintList", ColorStateList.valueOf(r.color))
+                    v.setTextColor(ids[4], LineColors.onColor(r.color))
                     v.setTextColor(ids[2], ctx.getColor(if (r.failed) R.color.warn else R.color.ink_dim))
                 } else {
                     v.setViewVisibility(ids[0], View.GONE)
@@ -102,6 +111,20 @@ class TransitWidgetProvider : AppWidgetProvider() {
             // 머리줄 문구를 누르면 앱(즐겨찾기 관리)을 연다.
             v.setOnClickPendingIntent(R.id.footer, openAppIntent(ctx))
             return v
+        }
+
+        /**
+         * 도착 값 꾸미기: 앞의 숫자는 크게, 뒤의 단위는 작게.
+         * `4분` → 4(크게)+분, `2정거장 전` → 2(크게)+정거장 전. 숫자로 시작하지 않으면(`곧 도착`) 그대로.
+         */
+        fun styledValue(value: String): CharSequence {
+            val m = Regex("^(\\d+)(.*)$").find(value) ?: return value
+            val digits = m.groupValues[1]
+            return SpannableStringBuilder(value).apply {
+                setSpan(RelativeSizeSpan(1.5f), 0, digits.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(StyleSpan(Typeface.BOLD), 0, digits.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(RelativeSizeSpan(0.85f), digits.length, value.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
         }
 
         private fun openAppIntent(ctx: Context): PendingIntent = PendingIntent.getActivity(
