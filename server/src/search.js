@@ -51,7 +51,8 @@ async function cached(key, ttlSec, ctx, producer) {
     // 캐시 실패는 무시
   }
   const value = await producer();
-  if (value.ok) {
+  // 일부 실패(partial) 결과는 캐시하지 않는다. 일시 장애가 1시간 동안 남지 않게.
+  if (value.ok && !value.partial) {
     ctx.waitUntil(
       caches.default.put(
         url,
@@ -190,7 +191,8 @@ async function subwayDirections(params, env, ctx) {
   const base = item.subwayId === "1002" ? ["내선", "외선"] : ["상행", "하행"];
   let trains = [];
   try {
-    const st = await seoulSubway.fetchStation(item, env);
+    // 도착 조회와 같은 30초 캐시를 쓴다(방향 선택마다 공공 API를 부르지 않도록).
+    const st = await cached(`subwayDir/${item.station}`, 30, ctx, () => seoulSubway.fetchStation(item, env));
     if (st.ok) trains = st.trains.filter((t) => t.subwayId === item.subwayId);
   } catch {
     // 방향 안내만 없을 뿐 선택은 가능하다.
@@ -244,8 +246,8 @@ async function stopDetails(stop, env, ctx) {
     }
     nextStop = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
   } else {
-    // 노선 하나로 안 되면(순서표 실패·회차 지점 등) 두 번째 노선까지 시도한다.
-    for (const r of routes.items.slice(0, 2)) {
+    // 외부 호출 수 제한(무료 플랜 요청당 50회) 때문에 노선 하나만 시도한다.
+    for (const r of routes.items.slice(0, 1)) {
       const list = await cached(`routeStations/gbis/${r.routeId}`, 24 * 3600, ctx, () => gbisRouteStations(r.routeId, env));
       if (!list.ok) continue;
       const i = list.items.findIndex((x) => x.stationId === stop.stationId && (r.staOrder == null || x.stationSeq === r.staOrder));
@@ -268,8 +270,9 @@ export async function handleSearch(url, env, ctx) {
     const res = await cached(`bus/v3/${q}`, 3600, ctx, async () => {
       const [g, s] = await Promise.all([searchGbisStops(q, env), searchSeoulStops(q, env)]);
       const items = dedupeStops(g.items, s.items).slice(0, 60);
-      // 앞쪽 15개 정류장에만 방향 정보를 붙인다(원천 호출 수 제한). 실패해도 검색 결과는 그대로 준다.
-      const details = await Promise.all(items.slice(0, 15).map((it) => stopDetails(it, env, ctx).catch(() => ({}))));
+      // 앞쪽 10개 정류장에만 방향 정보를 붙인다. 최악의 외부 호출 약 22회(재시도 포함 약 44회)로
+      // 무료 플랜 요청당 50회 한도 안에 둔다. 실패해도 검색 결과는 그대로 준다.
+      const details = await Promise.all(items.slice(0, 10).map((it) => stopDetails(it, env, ctx).catch(() => ({}))));
       details.forEach((d, i) => Object.assign(items[i], d));
       return { ok: g.ok || s.ok, partial: !(g.ok && s.ok), items };
     });

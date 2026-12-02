@@ -156,8 +156,8 @@ object WidgetStore {
 
     fun isBusy(ctx: Context): Boolean {
         val since = prefs(ctx).getLong(KEY_BUSY_SINCE, 0L)
-        // 비정상 종료로 표시가 남는 것을 막기 위해 20초 지나면 해제로 본다.
-        return since != 0L && SystemClock.elapsedRealtime() - since in 0..20_000
+        // 비정상 종료로 표시가 남는 것을 막기 위해 25초(앱 최대 대기 20초 + 여유) 지나면 해제로 본다.
+        return since != 0L && SystemClock.elapsedRealtime() - since in 0..25_000
     }
 
     fun setBusy(ctx: Context, busy: Boolean) {

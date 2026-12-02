@@ -80,24 +80,25 @@ class TransitWidgetProvider : AppWidgetProvider() {
         fun render(ctx: Context, mgr: AppWidgetManager, id: Int) {
             // 크기별 레이아웃: 좁으면 1행 축약형. 넓으면 높이에 들어가는 만큼만 행을 보여 준다
             // (즐겨찾기 수가 상한). 한 행은 제목+방면 두 줄이라 약 40dp가 필요하다.
-            val count = WidgetStore.favorites(ctx).size
+            // 저장값은 한 번만 읽어 크기별 화면 5개에 함께 쓴다.
+            val rows = WidgetStore.rows(ctx)
+            val header = WidgetStore.header(ctx)
             val alpha = WidgetStore.bgOpacity(ctx, id) * 255 / 100
             val sizes = linkedMapOf<SizeF, RemoteViews>(
-                SizeF(110f, 40f) to build(ctx, R.layout.widget_small, 1, alpha),
+                SizeF(110f, 40f) to build(ctx, R.layout.widget_small, rows.take(1), header, alpha),
             )
             for (k in 1..4) {
-                sizes[SizeF(180f, HEADER_DP + ROW_DP * k)] = build(ctx, R.layout.widget_full, minOf(k, count), alpha)
+                sizes[SizeF(180f, HEADER_DP + ROW_DP * k)] = build(ctx, R.layout.widget_full, rows.take(k), header, alpha)
             }
             mgr.updateAppWidget(id, RemoteViews(sizes))
         }
 
-        private fun build(ctx: Context, layout: Int, count: Int, bgAlpha: Int): RemoteViews {
+        private fun build(ctx: Context, layout: Int, rows: List<Row>, header: String, bgAlpha: Int): RemoteViews {
             val v = RemoteViews(ctx.packageName, layout)
-            val rows = WidgetStore.rows(ctx)
             val slots = if (layout == R.layout.widget_small) 1 else 4
             for (i in 0 until slots) {
                 val ids = ROW_IDS[i]
-                if (i < count && i < rows.size) {
+                if (i < rows.size) {
                     val r = rows[i]
                     v.setViewVisibility(ids[0], View.VISIBLE)
                     v.setTextViewText(ids[1], r.title)
@@ -112,7 +113,7 @@ class TransitWidgetProvider : AppWidgetProvider() {
                 }
             }
             v.setInt(R.id.bg, "setImageAlpha", bgAlpha)
-            v.setTextViewText(R.id.footer, WidgetStore.header(ctx))
+            v.setTextViewText(R.id.footer, header)
             v.setOnClickPendingIntent(R.id.refresh, refreshIntent(ctx))
             // 머리줄 문구를 누르면 앱(즐겨찾기 관리)을 연다.
             v.setOnClickPendingIntent(R.id.footer, openAppIntent(ctx))

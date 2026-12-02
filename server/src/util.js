@@ -22,9 +22,10 @@ export function scrub(text, env) {
 
 /**
  * JSON GET. 네트워크 오류·5xx·시간 초과면 1회 재시도한다.
+ * 대기 3초 × 최대 2회 = 약 6초. 앱 대기(15초)보다 항상 먼저 끝나야 행별 실패로 처리된다.
  * 실패하면 { ok:false, reason } (키는 가린다).
  */
-export async function fetchJson(url, env, { timeoutMs = 5000 } = {}) {
+export async function fetchJson(url, env, { timeoutMs = 3000 } = {}) {
   let last = "unknown";
   for (let attempt = 0; attempt < 2; attempt++) {
     try {

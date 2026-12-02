@@ -20,7 +20,9 @@ object Api {
         try {
             c.requestMethod = method
             c.connectTimeout = 5000
-            c.readTimeout = 8000
+            // 서버는 공공 API 대기를 약 6초 안에 끝낸다(정류장 검색은 두 단계라 최대 약 12초).
+            // 앱이 먼저 끊으면 정상 행까지 전부 실패가 되므로 서버보다 길게 기다린다.
+            c.readTimeout = 15000
             if (body != null) {
                 c.doOutput = true
                 c.setRequestProperty("Content-Type", "application/json")

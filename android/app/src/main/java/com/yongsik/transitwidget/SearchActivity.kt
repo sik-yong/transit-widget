@@ -82,6 +82,7 @@ class SearchActivity : Activity() {
 
     private fun setMode(m: Mode) {
         mode = m
+        requestSeq++ // 탭을 바꾸면 진행 중인 요청 결과는 버린다
         busTab.background = rounded(if (m == Mode.BUS) Ui.ACCENT else Ui.SURFACE_HI, dp(16).toFloat())
         busTab.setTextColor(if (m == Mode.BUS) Ui.BG else Ui.INK)
         subwayTab.background = rounded(if (m == Mode.SUBWAY) Ui.ACCENT else Ui.SURFACE_HI, dp(16).toFloat())
@@ -205,9 +206,13 @@ class SearchActivity : Activity() {
         }
     }
 
+    /** 요청 번호. 늦게 도착한 이전 요청의 응답이 최신 결과를 덮어쓰지 않게 한다. */
+    private var requestSeq = 0
+
     private fun load(path: String, loadingText: String, onSuccess: (JSONObject) -> Unit) {
         results.removeAllViews()
         show(loadingText)
+        val seq = ++requestSeq
         Thread {
             val json = try {
                 Api.get(path)
@@ -215,7 +220,7 @@ class SearchActivity : Activity() {
                 null
             }
             runOnUiThread {
-                if (isFinishing) return@runOnUiThread
+                if (isFinishing || seq != requestSeq) return@runOnUiThread
                 if (json == null) show("서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 시도하세요.", warn = true)
                 else onSuccess(json)
             }
