@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 깊은 남색 #0E1621, 60% 불투명(0x99). 밝은 배경화면에서도 흰 글자 대비를 확보 -->
+<!-- 깊은 남색 #0E1621 (불투명). 투명도는 사용자 설정(기본 60%)으로 코드에서 적용 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <solid android:color="#990E1621" />
+    <solid android:color="#FF0E1621" />
     <corners android:radius="24dp" />
 </shape>

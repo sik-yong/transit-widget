@@ -103,6 +103,20 @@ object WidgetStore {
         saveFavorites(ctx, list)
     }
 
+    // ---------- 설정 ----------
+
+    /** 위젯별 바탕 불투명도(%). 기본 60. 홈 화면과 잠금화면 위젯을 따로 정할 수 있다. */
+    fun bgOpacity(ctx: Context, widgetId: Int): Int =
+        prefs(ctx).getInt("bg_opacity_$widgetId", 60).coerceIn(0, 100)
+
+    fun setBgOpacity(ctx: Context, widgetId: Int, percent: Int) {
+        prefs(ctx).edit().putInt("bg_opacity_$widgetId", percent.coerceIn(0, 100)).apply()
+    }
+
+    fun forgetWidget(ctx: Context, widgetId: Int) {
+        prefs(ctx).edit().remove("bg_opacity_$widgetId").apply()
+    }
+
     // ---------- 위젯 표시 ----------
 
     /** 저장된 행. 한 번도 성공하지 않은 행은 `갱신 필요`. */

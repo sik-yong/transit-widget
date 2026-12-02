@@ -205,6 +205,59 @@ async function subwayDirections(params, env, ctx) {
   };
 }
 
+/** GBIS 노선의 정류장 순서표 (getBusRouteStationListv2). */
+async function gbisRouteStations(routeId, env) {
+  const r = await fetchJson(
+    "https://apis.data.go.kr/6410000/busrouteservice/v2/getBusRouteStationListv2" +
+      `?serviceKey=${encodeURIComponent(env.DATA_GO_KR_KEY)}&routeId=${routeId}&format=json`,
+    env,
+  );
+  const h = r.json?.response?.msgHeader;
+  if (!r.ok || !h || h.resultCode !== 0) return { ok: false, items: [] };
+  return {
+    ok: true,
+    items: asList(r.json.response.msgBody?.busRouteStationList).map((x) => ({
+      stationId: String(x.stationId),
+      stationSeq: toInt(x.stationSeq),
+      stationName: x.stationName,
+    })),
+  };
+}
+
+/**
+ * 정류장 목록에서 방향을 미리 알 수 있게 "다음 정류장"과 지나는 노선을 붙인다.
+ * - 서울: 경유 노선 목록의 노선별 다음 정류장(nxtStn) 중 가장 많은 것
+ * - 경기: 경유 노선 하나의 정류장 순서표에서 이 정류장 바로 다음 칸
+ */
+async function stopDetails(stop, env, ctx) {
+  const isGbis = stop.provider === "gbis";
+  const params = new URLSearchParams(isGbis ? { provider: "gbis", stationId: stop.stationId } : { provider: "seoul_bus", arsId: stop.arsId });
+  const routes = await cached(`routes/${stop.provider}/${isGbis ? stop.stationId : stop.arsId}`, 6 * 3600, ctx, () => busRoutes(params, env));
+  if (!routes.ok) return {};
+  const names = routes.items.map((r) => String(r.routeName));
+  let nextStop = null;
+  if (!isGbis) {
+    const counts = new Map();
+    for (const r of routes.items) {
+      const m = /^(.+) 방면$/.exec(r.direction ?? "");
+      if (m) counts.set(m[1], (counts.get(m[1]) ?? 0) + 1);
+    }
+    nextStop = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  } else {
+    // 노선 하나로 안 되면(순서표 실패·회차 지점 등) 두 번째 노선까지 시도한다.
+    for (const r of routes.items.slice(0, 2)) {
+      const list = await cached(`routeStations/gbis/${r.routeId}`, 24 * 3600, ctx, () => gbisRouteStations(r.routeId, env));
+      if (!list.ok) continue;
+      const i = list.items.findIndex((x) => x.stationId === stop.stationId && (r.staOrder == null || x.stationSeq === r.staOrder));
+      if (i >= 0 && list.items[i + 1]) {
+        nextStop = list.items[i + 1].stationName;
+        break;
+      }
+    }
+  }
+  return { nextStop, routeNames: names.slice(0, 4), routeCount: names.length };
+}
+
 export async function handleSearch(url, env, ctx) {
   const p = url.searchParams;
   const json = (body, status = 200) => Response.json(body, { status });
@@ -212,9 +265,13 @@ export async function handleSearch(url, env, ctx) {
   if (url.pathname === "/v1/search/bus") {
     const q = (p.get("q") ?? "").trim();
     if (!Q_RE.test(q)) return json({ error: "q" }, 400);
-    const res = await cached(`bus/v2/${q}`, 3600, ctx, async () => {
+    const res = await cached(`bus/v3/${q}`, 3600, ctx, async () => {
       const [g, s] = await Promise.all([searchGbisStops(q, env), searchSeoulStops(q, env)]);
-      return { ok: g.ok || s.ok, partial: !(g.ok && s.ok), items: dedupeStops(g.items, s.items).slice(0, 60) };
+      const items = dedupeStops(g.items, s.items).slice(0, 60);
+      // 앞쪽 15개 정류장에만 방향 정보를 붙인다(원천 호출 수 제한). 실패해도 검색 결과는 그대로 준다.
+      const details = await Promise.all(items.slice(0, 15).map((it) => stopDetails(it, env, ctx).catch(() => ({}))));
+      details.forEach((d, i) => Object.assign(items[i], d));
+      return { ok: g.ok || s.ok, partial: !(g.ok && s.ok), items };
     });
     return res.ok ? json(res) : json({ error: "upstream" }, 502);
   }

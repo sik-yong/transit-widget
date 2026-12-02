@@ -113,9 +113,19 @@ class SearchActivity : Activity() {
     // ---------- 버스 ----------
 
     private fun addBusStop(stop: JSONObject) {
-        val region = stop.optString("region")
-        val code = stop.optString("code")
-        val sub = listOf(region, if (code.isNotBlank() && code != "null") "정류장 번호 $code" else "").filter { it.isNotBlank() }.joinToString(" · ")
+        // 같은 이름의 길 건너편 정류장은 "다음 정류장"으로 구분한다.
+        val next = stop.optString("nextStop").takeIf { it.isNotBlank() && it != "null" }
+        val names = stop.optJSONArray("routeNames")
+        val routes = if (names != null && names.length() > 0) {
+            val shown = (0 until names.length()).joinToString(" · ") { names.getString(it) }
+            val more = stop.optInt("routeCount") - names.length()
+            if (more > 0) "$shown 외 ${more}개" else shown
+        } else null
+        val code = stop.optString("code").takeIf { it.isNotBlank() && it != "null" }
+        val sub = listOfNotNull(
+            next?.let { "다음 정류장 $it" } ?: "방향 정보 없음",
+            listOfNotNull(routes, code?.let { "번호 $it" }).joinToString(" · ").ifBlank { null },
+        ).joinToString("\n")
         addRow(lineRow(stop.optString("name"), sub, null) { loadRoutes(stop) })
     }
 
@@ -134,7 +144,8 @@ class SearchActivity : Activity() {
                 val r = items.getJSONObject(i)
                 val lineKey = "$provider:${r.optString("routeType")}"
                 val direction = r.optString("direction").takeIf { it.isNotBlank() && it != "null" } ?: "방향 정보 없음"
-                addRow(lineRow(direction, r.optString("routeTypeName").takeIf { it.isNotBlank() && it != "null" }, LineColors.forKey(lineKey), badgeLabel = r.optString("routeName")) {
+                // 노선 유형(시내·좌석 등)은 글자로 쓰지 않고 배지 색으로만 구분한다.
+                addRow(lineRow(direction, null, LineColors.forKey(lineKey), badgeLabel = r.optString("routeName")) {
                     saveBus(stop, r, lineKey)
                 })
             }

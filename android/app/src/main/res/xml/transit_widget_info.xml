@@ -12,4 +12,6 @@
     android:maxResizeHeight="400dp"
     android:resizeMode="horizontal|vertical"
     android:updatePeriodMillis="0"
-    android:widgetCategory="home_screen|keyguard" />
+    android:widgetCategory="home_screen|keyguard"
+    android:configure="com.yongsik.transitwidget.WidgetSettingsActivity"
+    android:widgetFeatures="reconfigurable|configuration_optional" />
