@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">출퇴근 위젯</string>
+    <string name="widget_label">도착 정보 (샘플)</string>
+    <string name="widget_description">즐겨찾기 1~4개의 다음 도착을 새로고침으로 확인합니다</string>
+</resources>
