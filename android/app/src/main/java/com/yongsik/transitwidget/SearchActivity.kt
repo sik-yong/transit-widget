@@ -1,0 +1,220 @@
+package com.yongsik.transitwidget
+
+import android.app.Activity
+import android.os.Bundle
+import android.view.KeyEvent
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import com.yongsik.transitwidget.Ui.button
+import com.yongsik.transitwidget.Ui.dp
+import com.yongsik.transitwidget.Ui.gap
+import com.yongsik.transitwidget.Ui.lineRow
+import com.yongsik.transitwidget.Ui.rounded
+import com.yongsik.transitwidget.Ui.text
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * 즐겨찾기 추가: 버스/지하철 선택 → 이름 검색 → (버스) 노선·방면 / (지하철) 방향 선택 → 저장.
+ * 서버 검색 API: /v1/search/bus, /v1/bus/routes, /v1/search/subway, /v1/subway/directions
+ */
+class SearchActivity : Activity() {
+
+    private enum class Mode { BUS, SUBWAY }
+
+    private var mode = Mode.BUS
+    private lateinit var busTab: TextView
+    private lateinit var subwayTab: TextView
+    private lateinit var input: EditText
+    private lateinit var heading: TextView
+    private lateinit var results: LinearLayout
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.decorView.setBackgroundColor(Ui.BG)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(56), dp(20), dp(24))
+        }
+        root.addView(text("즐겨찾기 추가", 24f, Ui.INK, bold = true))
+        root.addView(gap(16))
+
+        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        busTab = button("버스") { setMode(Mode.BUS) }
+        subwayTab = button("지하철") { setMode(Mode.SUBWAY) }
+        tabs.addView(busTab, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
+        tabs.addView(subwayTab, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(tabs)
+        root.addView(gap(12))
+
+        input = EditText(this).apply {
+            textSize = 17f
+            setTextColor(Ui.INK)
+            setHintTextColor(Ui.INK_DIM)
+            background = rounded(Ui.SURFACE, dp(14).toFloat())
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            isSingleLine = true
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            setOnEditorActionListener { _, action, event ->
+                if (action == EditorInfo.IME_ACTION_SEARCH || event?.keyCode == KeyEvent.KEYCODE_ENTER) {
+                    search(); true
+                } else false
+            }
+        }
+        root.addView(input)
+        root.addView(gap(8))
+        root.addView(button("검색", filled = true) { search() })
+        root.addView(gap(20))
+
+        heading = text("", 14f, Ui.INK_DIM).apply { setPadding(0, 0, 0, dp(8)) }
+        root.addView(heading)
+        results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(results)
+
+        setContentView(ScrollView(this).apply { addView(root) })
+        setMode(Mode.BUS)
+    }
+
+    private fun setMode(m: Mode) {
+        mode = m
+        busTab.background = rounded(if (m == Mode.BUS) Ui.ACCENT else Ui.SURFACE, dp(14).toFloat())
+        busTab.setTextColor(if (m == Mode.BUS) Ui.BG else Ui.INK)
+        subwayTab.background = rounded(if (m == Mode.SUBWAY) Ui.ACCENT else Ui.SURFACE, dp(14).toFloat())
+        subwayTab.setTextColor(if (m == Mode.SUBWAY) Ui.BG else Ui.INK)
+        input.hint = if (m == Mode.BUS) "정류장 이름 (예: 시험정류장)" else "역 이름 (예: 시험역)"
+        results.removeAllViews()
+        heading.text = ""
+    }
+
+    private fun search() {
+        val q = input.text.toString().trim()
+        if (q.isEmpty()) return
+        getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(input.windowToken, 0)
+        val path = if (mode == Mode.BUS) "/v1/search/bus?q=${Api.enc(q)}" else "/v1/search/subway?q=${Api.enc(q)}"
+        load(path, "검색 중…") { json ->
+            val items = json.optJSONArray("items") ?: JSONArray()
+            if (items.length() == 0) {
+                show("'$q' 검색 결과가 없습니다. 이름 일부만 입력해 보세요.")
+                return@load
+            }
+            show(if (mode == Mode.BUS) "정류장을 고르세요" else "역을 고르세요")
+            for (i in 0 until items.length()) {
+                val it = items.getJSONObject(i)
+                if (mode == Mode.BUS) addBusStop(it) else addSubwayStation(it)
+            }
+        }
+    }
+
+    // ---------- 버스 ----------
+
+    private fun addBusStop(stop: JSONObject) {
+        val region = stop.optString("region")
+        val code = stop.optString("code")
+        val sub = listOf(region, if (code.isNotBlank() && code != "null") "정류장 번호 $code" else "").filter { it.isNotBlank() }.joinToString(" · ")
+        addRow(lineRow(stop.optString("name"), sub, null) { loadRoutes(stop) })
+    }
+
+    private fun loadRoutes(stop: JSONObject) {
+        val provider = stop.optString("provider")
+        val path = if (provider == "gbis") "/v1/bus/routes?provider=gbis&stationId=${stop.optString("stationId")}"
+        else "/v1/bus/routes?provider=seoul_bus&arsId=${stop.optString("arsId")}"
+        load(path, "노선 불러오는 중…") { json ->
+            val items = json.optJSONArray("items") ?: JSONArray()
+            if (items.length() == 0) {
+                show("이 정류장을 지나는 노선 정보가 없습니다.")
+                return@load
+            }
+            show("${stop.optString("name")} · 탈 노선과 방향을 고르세요")
+            for (i in 0 until items.length()) {
+                val r = items.getJSONObject(i)
+                val lineKey = "$provider:${r.optString("routeType")}"
+                addRow(lineRow(r.optString("routeName"), r.optString("direction").takeIf { it != "null" }, LineColors.forKey(lineKey)) {
+                    saveBus(stop, r, lineKey)
+                })
+            }
+        }
+    }
+
+    private fun saveBus(stop: JSONObject, r: JSONObject, lineKey: String) {
+        val provider = stop.optString("provider")
+        val request = if (provider == "gbis") {
+            JSONObject().put("provider", "gbis").put("stationId", r.optString("stationId"))
+                .put("routeId", r.optString("routeId")).put("staOrder", r.optInt("staOrder"))
+        } else {
+            JSONObject().put("provider", "seoul_bus").put("arsId", r.optString("arsId"))
+                .put("busRouteId", r.optString("busRouteId")).put("staOrd", r.optInt("staOrd"))
+        }
+        val direction = r.optString("direction").takeIf { it.isNotBlank() && it != "null" } ?: ""
+        save(Favorite.create("${r.optString("routeName")} · ${stop.optString("name")}", direction, lineKey, request))
+    }
+
+    // ---------- 지하철 ----------
+
+    private fun addSubwayStation(st: JSONObject) {
+        val subwayId = st.optString("subwayId")
+        addRow(lineRow(st.optString("name"), st.optString("line"), LineColors.forKey("subway:$subwayId")) { loadDirections(st) })
+    }
+
+    private fun loadDirections(st: JSONObject) {
+        val subwayId = st.optString("subwayId")
+        load("/v1/subway/directions?station=${Api.enc(st.optString("station"))}&subwayId=$subwayId", "방향 불러오는 중…") { json ->
+            val items = json.optJSONArray("items") ?: JSONArray()
+            show("${st.optString("line")} ${st.optString("name")} · 방향을 고르세요")
+            for (i in 0 until items.length()) {
+                val d = items.getJSONObject(i)
+                addRow(lineRow(d.optString("label"), null, LineColors.forKey("subway:$subwayId")) {
+                    val request = JSONObject().put("provider", "seoul_subway").put("station", st.optString("station"))
+                        .put("subwayId", subwayId).put("updnLine", d.optString("updnLine"))
+                    save(Favorite.create("${st.optString("line")} · ${st.optString("name")}", d.optString("label"), "subway:$subwayId", request))
+                })
+            }
+        }
+    }
+
+    // ---------- 공통 ----------
+
+    private fun save(f: Favorite) {
+        if (WidgetStore.addFavorite(this, f)) {
+            TransitWidgetProvider.renderAll(this)
+            finish()
+        } else {
+            show(
+                if (WidgetStore.favorites(this).size >= WidgetStore.MAX_FAVORITES) "즐겨찾기는 ${WidgetStore.MAX_FAVORITES}개까지 저장할 수 있습니다. 목록에서 하나를 지운 뒤 다시 추가하세요."
+                else "이미 저장한 즐겨찾기입니다.",
+                warn = true,
+            )
+        }
+    }
+
+    private fun load(path: String, loadingText: String, onSuccess: (JSONObject) -> Unit) {
+        results.removeAllViews()
+        show(loadingText)
+        Thread {
+            val json = try {
+                Api.get(path)
+            } catch (e: Exception) {
+                null
+            }
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                if (json == null) show("서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 시도하세요.", warn = true)
+                else onSuccess(json)
+            }
+        }.start()
+    }
+
+    private fun show(message: String, warn: Boolean = false) {
+        heading.text = message
+        heading.setTextColor(if (warn) Ui.WARN else Ui.INK_DIM)
+    }
+
+    private fun addRow(v: android.view.View) {
+        results.addView(v)
+        results.addView(gap(8))
+    }
+}

@@ -1,100 +1,136 @@
-// 실제 키 시험용 Worker. 세 제공처를 한 번씩 호출해 성공 여부와 요약만 돌려준다.
-// 키는 secret(DATA_GO_KR_KEY, SEOUL_SUBWAY_KEY)에서 읽고, 응답에는 절대 넣지 않는다.
-// 접근은 secret TEST_TOKEN과 같은 ?t= 값이 있을 때만 허용한다.
+// 출퇴근 위젯 서버 (Cloudflare Workers 무료 플랜).
+//   POST /v1/arrivals   즐겨찾기 최대 4개의 도착 정보
+//   GET  /v1/search/bus, /v1/bus/routes, /v1/search/subway, /v1/subway/directions (search.js)
+//   GET  /debug/keytest 실제 키 시험 (TEST_TOKEN 필요)
+// 공공 API 키는 secret에만 두고 응답·로그에 넣지 않는다.
+import { gbis } from "./providers/gbis.js";
+import { seoulBus } from "./providers/seoulBus.js";
+import { seoulSubway } from "./providers/seoulSubway.js";
+import { keytest } from "./keytest.js";
+import { handleSearch } from "./search.js";
+import { nowKstIso, scrub } from "./util.js";
 
-const PROVIDERS = {
-  gbis: (env) => ({
-    url:
-      "https://apis.data.go.kr/6410000/busarrivalservice/v2/getBusArrivalItemv2" +
-      `?serviceKey=${encodeURIComponent(env.DATA_GO_KR_KEY)}` +
-      "&stationId=000000002&routeId=000000009&staOrder=38&format=json",
-    summarize: (j) => {
-      const h = j?.response?.msgHeader;
-      const it = j?.response?.msgBody?.busArrivalItem;
-      return {
-        resultCode: h?.resultCode,
-        resultMessage: h?.resultMessage,
-        queryTime: h?.queryTime,
-        routeName: it?.routeName,
-        predictTimeSec1: it?.predictTimeSec1,
-        locationNo1: it?.locationNo1,
-      };
-    },
-  }),
-  seoulBus: (env) => ({
-    url:
-      "http://ws.bus.go.kr/api/rest/arrive/getArrInfoByRoute" +
-      `?serviceKey=${encodeURIComponent(env.DATA_GO_KR_KEY)}` +
-      "&stId=108000378&busRouteId=100100029&ord=13&resultType=json",
-    summarize: (j) => {
-      const it = j?.msgBody?.itemList?.[0];
-      return {
-        headerCd: j?.msgHeader?.headerCd,
-        headerMsg: j?.msgHeader?.headerMsg,
-        error: j?.message,
-        stNm: it?.stNm,
-        rtNm: it?.rtNm,
-        mkTm: it?.mkTm,
-        arrmsg1: it?.arrmsg1,
-      };
-    },
-  }),
-  seoulSubway: (env) => ({
-    url:
-      `http://swopenAPI.seoul.go.kr/api/subway/${encodeURIComponent(env.SEOUL_SUBWAY_KEY)}` +
-      `/json/realtimeStationArrival/0/5/${encodeURIComponent("시험역")}`,
-    summarize: (j) => ({
-      code: j?.errorMessage?.code ?? j?.code,
-      message: j?.errorMessage?.message ?? j?.message,
-      count: j?.realtimeArrivalList?.length,
-      first: j?.realtimeArrivalList?.[0]
-        ? {
-            trainLineNm: j.realtimeArrivalList[0].trainLineNm,
-            arvlMsg2: j.realtimeArrivalList[0].arvlMsg2,
-            recptnDt: j.realtimeArrivalList[0].recptnDt,
-          }
-        : null,
-    }),
-  }),
-};
+const PROVIDERS = { gbis, seoul_bus: seoulBus, seoul_subway: seoulSubway };
+const MAX_ITEMS = 4;
+const CACHE_TTL_SEC = 30;
+const EMPTY_TTL_SEC = 15;
 
-function scrub(text, env) {
-  let out = text;
-  for (const k of [env.DATA_GO_KR_KEY, env.SEOUL_SUBWAY_KEY]) {
-    if (k) out = out.split(k).join("***").split(encodeURIComponent(k)).join("***");
+/**
+ * 정류소·역 단위 캐시(Workers Cache API, 데이터센터별).
+ * 캐시 적중이어도 basisTime은 원천 기준 시각 그대로라 데이터 나이가 초기화되지 않는다.
+ * 실패 응답은 캐시하지 않는다.
+ */
+async function loadStation(provider, item, env, ctx, stats) {
+  const key = provider.cacheKey(item);
+  const cacheUrl = `https://cache.transit-widget.internal/${encodeURIComponent(key)}`;
+  const cache = caches.default;
+  try {
+    const hit = await cache.match(cacheUrl);
+    if (hit) {
+      stats.cacheHits++;
+      return { ...(await hit.json()), cache: "hit" };
+    }
+  } catch {
+    // 캐시 읽기 실패는 미스로 본다.
   }
-  return out;
+  stats.cacheMisses++;
+  let data;
+  try {
+    data = await provider.fetchStation(item, env);
+  } catch (e) {
+    // 원천 응답 형식이 예상과 다르면 이 정류소·역만 실패로 처리하고 캐시하지 않는다.
+    return { ok: false, reason: `bad_upstream_shape: ${String(e).slice(0, 80)}`, cache: "miss" };
+  }
+  if (data.ok) {
+    // 정류소·역 전체에 접근 차량·열차가 하나도 없으면 빈 응답 TTL(15초)
+    const units = data.routes ?? data.trains ?? [];
+    const empty = units.length === 0 || (data.routes && units.every((r) => r.arrivals.length === 0));
+    const body = JSON.stringify({ ...data, fetchedAt: nowKstIso() });
+    const res = new Response(body, {
+      headers: { "Content-Type": "application/json", "Cache-Control": `max-age=${empty ? EMPTY_TTL_SEC : CACHE_TTL_SEC}` },
+    });
+    ctx.waitUntil(cache.put(cacheUrl, res));
+    return { ...JSON.parse(body), cache: "miss" };
+  }
+  return { ...data, cache: "miss" };
 }
 
-async function probe(name, env) {
-  const { url, summarize } = PROVIDERS[name](env);
-  const started = Date.now();
+async function arrivals(request, env, ctx) {
+  let body;
   try {
-    const res = await fetch(url, { headers: { Accept: "application/json" } });
-    const text = await res.text();
-    let summary;
-    try {
-      summary = summarize(JSON.parse(text));
-    } catch {
-      summary = { nonJsonBody: scrub(text.slice(0, 300), env) };
-    }
-    return { name, httpStatus: res.status, ms: Date.now() - started, summary };
-  } catch (e) {
-    return { name, fetchError: scrub(String(e), env), ms: Date.now() - started };
+    body = await request.json();
+  } catch {
+    return Response.json({ error: "invalid_json" }, { status: 400 });
   }
+  const items = body?.items;
+  if (!Array.isArray(items) || items.length === 0 || items.length > MAX_ITEMS) {
+    return Response.json({ error: "items_1_to_4" }, { status: 400 });
+  }
+  for (const [i, it] of items.entries()) {
+    const p = PROVIDERS[it?.provider];
+    if (!p) return Response.json({ error: "unknown_provider", index: i }, { status: 400 });
+    const bad = p.validate(it);
+    if (bad) return Response.json({ error: "invalid_field", index: i, field: bad }, { status: 400 });
+  }
+
+  // 같은 정류소·역을 가리키는 항목은 한 번만 조회한다.
+  const stats = { cacheMisses: 0, cacheHits: 0 };
+  const stationLoads = new Map();
+  for (const it of items) {
+    const p = PROVIDERS[it.provider];
+    const k = p.cacheKey(it);
+    if (!stationLoads.has(k)) stationLoads.set(k, loadStation(p, it, env, ctx, stats));
+  }
+
+  const results = await Promise.all(
+    items.map(async (it) => {
+      const p = PROVIDERS[it.provider];
+      const base = { id: it.id ?? null, provider: it.provider };
+      try {
+        const station = await stationLoads.get(p.cacheKey(it));
+        if (!station.ok) return { ...base, status: "error", reason: scrub(station.reason, env) };
+        const { arrivals: list, note } = p.pick(station, it);
+        // 기준 시각: 항목별 시각이 있는 제공처(지하철 recptnDt)는 표시 열차 중 가장 오래된 값.
+        // 표시 열차 중 하나라도 시각이 없으면 다른 방면 시각으로 대체하지 않고 서버 조회 시각을 쓴다.
+        let basisTime = station.basisTime;
+        let basisSource = station.basisSource ?? "provider";
+        if (p.perArrivalBasis) {
+          const own = list.map((a) => a.basisTime);
+          if (own.length && own.every(Boolean)) {
+            basisTime = own.sort()[0];
+          } else {
+            basisTime = station.fetchedAt ?? null;
+            basisSource = "server";
+          }
+        }
+        return {
+          ...base,
+          status: list.length ? "ok" : "empty",
+          note: note ?? null,
+          basisTime,
+          basisSource,
+        fetchedAt: station.fetchedAt ?? null,
+          cache: station.cache,
+          arrivals: list,
+        };
+      } catch (e) {
+        return { ...base, status: "error", reason: "internal" };
+      }
+    }),
+  );
+
+  return Response.json({ serverTime: new Date().toISOString(), colo: request.cf?.colo, stats, items: results });
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    if (!env.TEST_TOKEN || url.searchParams.get("t") !== env.TEST_TOKEN) {
-      return new Response("forbidden", { status: 403 });
+    if (url.pathname === "/v1/arrivals" && request.method === "POST") return arrivals(request, env, ctx);
+    if (url.pathname === "/debug/keytest") return keytest.fetch(request, env);
+    if (request.method === "GET" && url.pathname.startsWith("/v1/")) {
+      const res = await handleSearch(url, env, ctx);
+      if (res) return res;
     }
-    const results = await Promise.all(Object.keys(PROVIDERS).map((n) => probe(n, env)));
-    return Response.json({
-      colo: request.cf?.colo,
-      at: new Date().toISOString(),
-      results,
-    });
+    return Response.json({ error: "not_found" }, { status: 404 });
   },
 };

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ink">#FFF3F5F7</color>
+    <color name="ink_dim">#FFB4BFCA</color>
+    <color name="warn">#FFFF8A73</color>
+</resources>
