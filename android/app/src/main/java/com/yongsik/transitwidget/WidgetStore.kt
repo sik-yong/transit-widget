@@ -250,10 +250,13 @@ object WidgetStore {
             ).joinToString(" · ").ifEmpty { f.direction }
             subway(first) to sub
         } else if (f.request.has("routes")) {
-            // 묶음: `4분` / `다음 1560B 9분` (첫 버스 노선 번호는 배지에 표시)
+            // 묶음: `4분` / `51-1 · 다음 1560B 9분` (배지와 같은 첫 버스 번호를 앞에 다시 적는다)
             val routes = f.request.getJSONArray("routes")
             val name = { a: JSONObject -> routes.optJSONObject(a.optInt("routeIndex", -1))?.optString("name") }
-            bus(first) to (second?.let { "다음 ${listOfNotNull(name(it), bus(it)).joinToString(" ")}" } ?: f.direction)
+            bus(first) to listOfNotNull(
+                name(first),
+                second?.let { "다음 ${listOfNotNull(name(it), bus(it)).joinToString(" ")}" },
+            ).joinToString(" · ").ifEmpty { f.direction }
         } else {
             bus(first) to listOfNotNull(f.direction, second?.let { "다음 ${bus(it)}" }).joinToString(" · ")
         }
