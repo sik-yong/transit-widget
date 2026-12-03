@@ -84,7 +84,7 @@ class MainActivity : Activity() {
                 addView(small("삭제", "삭제") { remove(f.id) })
                 if (favs.size > 1) addView(handle)
             }
-            val row = lineRow(LineColors.place(f.title), f.direction, LineColors.forKey(f.lineKey), controls, LineColors.badge(f.lineKey, f.title))
+            val row = lineRow(LineColors.place(f.title), f.direction, LineColors.forKey(f.colorKey), controls, LineColors.badge(f.lineKey, f.title))
             list.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = dp(8)
             })

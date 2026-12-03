@@ -90,6 +90,33 @@ class SearchActivity : Activity() {
         input.hint = if (m == Mode.BUS) "정류장 이름 (예: 시험정류장)" else "역 이름 (예: 시험역)"
         results.removeAllViews()
         heading.text = ""
+        showRecent()
+    }
+
+    // ---------- 최근 검색 ----------
+    // 검색 결과에서 고른 정류장·역을 탭별로 최근 5개까지 기기에 저장한다.
+
+    private val recentPrefs get() = getSharedPreferences("search_recent", MODE_PRIVATE)
+    private fun recentKey(m: Mode) = if (m == Mode.BUS) "bus" else "subway"
+
+    private fun recent(m: Mode): List<JSONObject> = try {
+        val arr = JSONArray(recentPrefs.getString(recentKey(m), "[]"))
+        (0 until arr.length()).map { arr.getJSONObject(it) }
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    private fun remember(m: Mode, item: JSONObject) {
+        val same = { o: JSONObject -> o.toString() == item.toString() }
+        val list = (listOf(item) + recent(m).filterNot(same)).take(5)
+        recentPrefs.edit().putString(recentKey(m), JSONArray(list).toString()).apply()
+    }
+
+    private fun showRecent() {
+        val list = recent(mode)
+        if (list.isEmpty()) return
+        show("최근 검색")
+        list.forEach { if (mode == Mode.BUS) addBusStop(it) else addSubwayStation(it) }
     }
 
     private fun search() {
@@ -127,7 +154,7 @@ class SearchActivity : Activity() {
             next?.let { "다음 정류장 $it" } ?: "방향 정보 없음",
             listOfNotNull(routes, code?.let { "번호 $it" }).joinToString(" · ").ifBlank { null },
         ).joinToString("\n")
-        addRow(lineRow(stop.optString("name"), sub, null) { loadRoutes(stop) })
+        addRow(lineRow(stop.optString("name"), sub, null) { remember(Mode.BUS, stop); loadRoutes(stop) })
     }
 
     private fun loadRoutes(stop: JSONObject) {
@@ -140,30 +167,54 @@ class SearchActivity : Activity() {
                 show("이 정류장을 지나는 노선 정보가 없습니다.")
                 return@load
             }
-            show("${stop.optString("name")} · 탈 노선과 방향을 고르세요")
+            show("${stop.optString("name")} · 탈 노선을 모두 고르세요")
+            // 여러 개 고르면 한 즐겨찾기로 묶여 위젯 한 줄에 먼저 오는 버스를 보여준다.
+            val picked = linkedSetOf<Int>()
+            val saveBtn = button("노선을 고르세요", filled = true) {
+                if (picked.isNotEmpty()) saveBus(stop, picked.sorted().map { items.getJSONObject(it) })
+            }
+            addRow(saveBtn)
             for (i in 0 until items.length()) {
                 val r = items.getJSONObject(i)
                 val lineKey = "$provider:${r.optString("routeType")}"
                 val direction = r.optString("direction").takeIf { it.isNotBlank() && it != "null" } ?: "방향 정보 없음"
+                val check = text("", 20f, Ui.ACCENT, bold = true).apply { setPadding(dp(8), 0, dp(4), 0) }
                 // 노선 유형(시내·좌석 등)은 글자로 쓰지 않고 배지 색으로만 구분한다.
-                addRow(lineRow(direction, null, LineColors.forKey(lineKey), badgeLabel = r.optString("routeName")) {
-                    saveBus(stop, r, lineKey)
-                })
+                lateinit var row: android.view.View
+                row = lineRow(direction, null, LineColors.forKey(lineKey), trailing = check, badgeLabel = r.optString("routeName")) {
+                    if (!picked.remove(i)) picked.add(i)
+                    val on = i in picked
+                    check.text = if (on) "✓" else ""
+                    row.background = rounded(if (on) Ui.SURFACE_HI else Ui.SURFACE, dp(16).toFloat())
+                    saveBtn.text = if (picked.isEmpty()) "노선을 고르세요" else "${picked.size}개 노선 저장"
+                }
+                addRow(row)
             }
         }
     }
 
-    private fun saveBus(stop: JSONObject, r: JSONObject, lineKey: String) {
+    /** 노선 1개면 기존 형식, 2개 이상이면 같은 정류소 노선 묶음(request.routes)으로 저장. */
+    private fun saveBus(stop: JSONObject, picked: List<JSONObject>) {
         val provider = stop.optString("provider")
-        val request = if (provider == "gbis") {
-            JSONObject().put("provider", "gbis").put("stationId", r.optString("stationId"))
-                .put("routeId", r.optString("routeId")).put("staOrder", r.optInt("staOrder"))
-        } else {
-            JSONObject().put("provider", "seoul_bus").put("arsId", r.optString("arsId"))
-                .put("busRouteId", r.optString("busRouteId")).put("staOrd", r.optInt("staOrd"))
+        val gbis = provider == "gbis"
+        fun route(r: JSONObject) = if (gbis) JSONObject().put("routeId", r.optString("routeId")).put("staOrder", r.optInt("staOrder"))
+        else JSONObject().put("busRouteId", r.optString("busRouteId")).put("staOrd", r.optInt("staOrd"))
+        val first = picked.first()
+        val request = if (gbis) JSONObject().put("provider", "gbis").put("stationId", first.optString("stationId"))
+        else JSONObject().put("provider", "seoul_bus").put("arsId", first.optString("arsId"))
+        val lineKey = "$provider:${first.optString("routeType")}"
+        if (picked.size == 1) {
+            route(first).let { r -> r.keys().forEach { request.put(it, r.get(it)) } }
+            val direction = first.optString("direction").takeIf { it.isNotBlank() && it != "null" } ?: ""
+            save(Favorite.create("${first.optString("routeName")} · ${stop.optString("name")}", direction, lineKey, request))
+            return
         }
-        val direction = r.optString("direction").takeIf { it.isNotBlank() && it != "null" } ?: ""
-        save(Favorite.create("${r.optString("routeName")} · ${stop.optString("name")}", direction, lineKey, request))
+        // name은 위젯 표시용. 서버는 모르는 필드를 무시한다.
+        val routes = JSONArray()
+        picked.forEach { routes.put(route(it).put("name", it.optString("routeName")).put("type", it.optString("routeType"))) }
+        request.put("routes", routes)
+        val names = picked.joinToString(" · ") { it.optString("routeName") }
+        save(Favorite.create("버스 · ${stop.optString("name")}", names, lineKey, request))
     }
 
     // ---------- 지하철 ----------
@@ -171,7 +222,7 @@ class SearchActivity : Activity() {
     private fun addSubwayStation(st: JSONObject) {
         val subwayId = st.optString("subwayId")
         val key = "subway:$subwayId"
-        addRow(lineRow(st.optString("name"), st.optString("line"), LineColors.forKey(key), badgeLabel = LineColors.badge(key, st.optString("line"))) { loadDirections(st) })
+        addRow(lineRow(st.optString("name"), st.optString("line"), LineColors.forKey(key), badgeLabel = LineColors.badge(key, st.optString("line"))) { remember(Mode.SUBWAY, st); loadDirections(st) })
     }
 
     private fun loadDirections(st: JSONObject) {

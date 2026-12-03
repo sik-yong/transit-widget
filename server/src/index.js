@@ -1,5 +1,5 @@
 // 출퇴근 위젯 서버 (Cloudflare Workers 무료 플랜).
-//   POST /v1/arrivals   즐겨찾기 최대 4개의 도착 정보
+//   POST /v1/arrivals   즐겨찾기 최대 4개의 도착 정보 (항목에 routes가 있으면 같은 정류소 노선 묶음)
 //   GET  /v1/search/bus, /v1/bus/routes, /v1/search/subway, /v1/subway/directions (search.js)
 //   GET  /debug/keytest 실제 키 시험 (TEST_TOKEN 필요)
 // 공공 API 키는 secret에만 두고 응답·로그에 넣지 않는다.
@@ -12,6 +12,7 @@ import { nowKstIso, scrub } from "./util.js";
 
 const PROVIDERS = { gbis, seoul_bus: seoulBus, seoul_subway: seoulSubway };
 const MAX_ITEMS = 4;
+const MAX_ROUTES = 10; // 묶음 즐겨찾기 1개에 담을 수 있는 노선 수
 const CACHE_TTL_SEC = 30;
 const EMPTY_TTL_SEC = 15;
 
@@ -55,6 +56,14 @@ async function loadStation(provider, item, env, ctx, stats) {
   return { ...data, cache: "miss" };
 }
 
+/** 묶음이면 노선마다 고른 뒤 합쳐 빨리 오는 순으로 정렬한다. routeIndex는 routes 안 순서. */
+function pickItem(p, station, it) {
+  if (!it.routes) return p.pick(station, it);
+  const all = it.routes.flatMap((r, i) => p.pick(station, { ...it, ...r }).arrivals.map((a) => ({ ...a, routeIndex: i })));
+  all.sort((a, b) => (a.seconds ?? Infinity) - (b.seconds ?? Infinity));
+  return { arrivals: all };
+}
+
 async function arrivals(request, env, ctx) {
   let body;
   try {
@@ -69,7 +78,11 @@ async function arrivals(request, env, ctx) {
   for (const [i, it] of items.entries()) {
     const p = PROVIDERS[it?.provider];
     if (!p) return Response.json({ error: "unknown_provider", index: i }, { status: 400 });
-    const bad = p.validate(it);
+    // 묶음 즐겨찾기: routes 각 항목(노선 ID·순번)을 같은 정류소 값과 합쳐 검사한다.
+    if (it.routes != null && (!Array.isArray(it.routes) || it.routes.length < 1 || it.routes.length > MAX_ROUTES)) {
+      return Response.json({ error: "invalid_field", index: i, field: "routes" }, { status: 400 });
+    }
+    const bad = it.routes ? it.routes.map((r) => p.validate({ ...it, ...r })).find(Boolean) : p.validate(it);
     if (bad) return Response.json({ error: "invalid_field", index: i, field: bad }, { status: 400 });
   }
 
@@ -89,7 +102,7 @@ async function arrivals(request, env, ctx) {
       try {
         const station = await stationLoads.get(p.cacheKey(it));
         if (!station.ok) return { ...base, status: "error", reason: scrub(station.reason, env) };
-        const { arrivals: list, note } = p.pick(station, it);
+        const { arrivals: list, note } = pickItem(p, station, it);
         // 기준 시각: 항목별 시각이 있는 제공처(지하철 recptnDt)는 표시 열차 중 가장 오래된 값.
         // 표시 열차 중 하나라도 시각이 없으면 다른 방면 시각으로 대체하지 않고 서버 조회 시각을 쓴다.
         let basisTime = station.basisTime;

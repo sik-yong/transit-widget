@@ -30,6 +30,9 @@ data class Favorite(
     val lineKey: String,
     val request: JSONObject,
 ) {
+    /** 기본 색 키. 노선 묶음은 특정 노선이 아니므로 정류장 중립색(LineColors가 모르는 키 → 회색). */
+    val colorKey: String get() = if (request.has("routes")) "bundle" else lineKey
+
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("title", title).put("direction", direction)
         .put("lineKey", lineKey).put("request", request)
@@ -90,7 +93,7 @@ object WidgetStore {
     fun removeFavorite(ctx: Context, id: String) {
         saveFavorites(ctx, favorites(ctx).filterNot { it.id == id })
         val e = prefs(ctx).edit()
-        listOf("value", "sub", "ok_at", "failed").forEach { e.remove("f_${id}_$it") }
+        listOf("value", "sub", "ok_at", "failed", "badge", "color").forEach { e.remove("f_${id}_$it") }
         e.commit()
     }
 
@@ -124,11 +127,13 @@ object WidgetStore {
         val p = prefs(ctx)
         return favorites(ctx).map { f ->
             Row(
-                badge = LineColors.badge(f.lineKey, f.title),
+                // 묶음 즐겨찾기는 가장 먼저 오는 노선 번호를 배지로 쓴다.
+                badge = p.getString("f_${f.id}_badge", null) ?: LineColors.badge(f.lineKey, f.title),
                 title = LineColors.place(f.title),
                 sub = p.getString("f_${f.id}_sub", null) ?: f.direction,
                 value = p.getString("f_${f.id}_value", null) ?: "갱신 필요",
-                color = LineColors.forKey(f.lineKey),
+                // 묶음 즐겨찾기는 배지에 나온 노선의 종류 색을 쓴다.
+                color = LineColors.forKey(p.getString("f_${f.id}_color", null) ?: f.colorKey),
                 failed = p.getBoolean("f_${f.id}_failed", false),
             )
         }
@@ -192,6 +197,13 @@ object WidgetStore {
             when (item?.optString("status")) {
                 "ok" -> {
                     val (value, sub) = format(item, f)
+                    val names = f.request.optJSONArray("routes")
+                    val firstIdx = item.optJSONArray("arrivals")?.optJSONObject(0)?.optInt("routeIndex", -1) ?: -1
+                    val firstRoute = if (firstIdx >= 0) names?.optJSONObject(firstIdx) else null
+                    if (firstRoute != null) e.putString("${k}_badge", firstRoute.optString("name")) else e.remove("${k}_badge")
+                    // 예전에 저장한 묶음엔 type이 없어 즐겨찾기 기본 색을 쓴다.
+                    val type = firstRoute?.optString("type").orEmpty()
+                    if (type.isNotEmpty()) e.putString("${k}_color", "${f.request.optString("provider")}:$type") else e.remove("${k}_color")
                     e.putString("${k}_value", value)
                     e.putString("${k}_sub", sub)
                     e.putString("${k}_ok_at", now)
@@ -200,6 +212,8 @@ object WidgetStore {
                 }
                 "empty" -> {
                     val note = item.optString("note", "").takeIf { it.isNotBlank() && it != "null" }
+                    e.remove("${k}_badge")
+                    e.remove("${k}_color")
                     e.putString("${k}_value", note ?: "도착정보 없음")
                     e.putString("${k}_sub", f.direction)
                     e.putString("${k}_ok_at", now)
@@ -235,6 +249,11 @@ object WidgetStore {
                 second?.let { "다음 ${listOfNotNull(destination(it), subway(it)).joinToString(" ")}" },
             ).joinToString(" · ").ifEmpty { f.direction }
             subway(first) to sub
+        } else if (f.request.has("routes")) {
+            // 묶음: `4분` / `다음 1560B 9분` (첫 버스 노선 번호는 배지에 표시)
+            val routes = f.request.getJSONArray("routes")
+            val name = { a: JSONObject -> routes.optJSONObject(a.optInt("routeIndex", -1))?.optString("name") }
+            bus(first) to (second?.let { "다음 ${listOfNotNull(name(it), bus(it)).joinToString(" ")}" } ?: f.direction)
         } else {
             bus(first) to listOfNotNull(f.direction, second?.let { "다음 ${bus(it)}" }).joinToString(" · ")
         }
