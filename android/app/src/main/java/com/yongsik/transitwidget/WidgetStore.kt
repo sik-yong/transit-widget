@@ -92,6 +92,19 @@ object WidgetStore {
 
     fun removeFavorite(ctx: Context, id: String) {
         saveFavorites(ctx, favorites(ctx).filterNot { it.id == id })
+        clearRow(ctx, id)
+    }
+
+    /** 같은 자리(id·순서 유지)에서 내용만 바꾼다. 이전 조회 값은 지워 `갱신 필요`로 돌아간다. 다른 즐겨찾기와 같으면 false. */
+    fun replaceFavorite(ctx: Context, id: String, f: Favorite): Boolean {
+        val list = favorites(ctx)
+        if (list.any { it.id != id && it.request.toString() == f.request.toString() }) return false
+        saveFavorites(ctx, list.map { if (it.id == id) f.copy(id = id) else it })
+        clearRow(ctx, id)
+        return true
+    }
+
+    private fun clearRow(ctx: Context, id: String) {
         val e = prefs(ctx).edit()
         listOf("value", "sub", "ok_at", "failed", "badge", "color").forEach { e.remove("f_${id}_$it") }
         e.commit()

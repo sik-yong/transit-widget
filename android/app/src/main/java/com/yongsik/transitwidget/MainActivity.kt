@@ -84,7 +84,10 @@ class MainActivity : Activity() {
                 addView(small("삭제", "삭제") { remove(f.id) })
                 if (favs.size > 1) addView(handle)
             }
-            val row = lineRow(LineColors.place(f.title), f.direction, LineColors.forKey(f.colorKey), controls, LineColors.badge(f.lineKey, f.title))
+            // 버스 즐겨찾기는 줄을 누르면 저장한 노선을 고칠 수 있다.
+            val isBus = f.request.optString("provider") in setOf("gbis", "seoul_bus")
+            val row = lineRow(LineColors.place(f.title), f.direction, LineColors.forKey(f.colorKey), controls, LineColors.badge(f.lineKey, f.title),
+                onClick = if (isBus) ({ startActivity(Intent(this, SearchActivity::class.java).putExtra(SearchActivity.EXTRA_EDIT_ID, f.id)) }) else null)
             list.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = dp(8)
             })

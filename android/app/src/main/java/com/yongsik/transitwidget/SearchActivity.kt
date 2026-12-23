@@ -27,6 +27,13 @@ class SearchActivity : Activity() {
     private enum class Mode { BUS, SUBWAY }
 
     private var mode = Mode.BUS
+
+    /** 수정 중인 즐겨찾기(목록에서 버스 줄을 눌러 들어온 경우). null이면 새로 추가. */
+    private var editing: Favorite? = null
+
+    companion object {
+        const val EXTRA_EDIT_ID = "edit_id"
+    }
     private lateinit var busTab: TextView
     private lateinit var subwayTab: TextView
     private lateinit var input: EditText
@@ -68,7 +75,8 @@ class SearchActivity : Activity() {
         }
         root.addView(input)
         root.addView(gap(8))
-        root.addView(button("검색", filled = true) { search() })
+        val searchBtn = button("검색", filled = true) { search() }
+        root.addView(searchBtn)
         root.addView(gap(20))
 
         heading = text("", 14f, Ui.INK_DIM).apply { setPadding(0, 0, 0, dp(8)) }
@@ -78,6 +86,27 @@ class SearchActivity : Activity() {
 
         setContentView(ScrollView(this).apply { addView(root) })
         setMode(Mode.BUS)
+
+        editing = intent.getStringExtra(EXTRA_EDIT_ID)?.let { id -> WidgetStore.favorites(this).find { it.id == id } }
+        editing?.let { f ->
+            val req = f.request
+            val stop = JSONObject().put("provider", req.optString("provider")).put("name", LineColors.place(f.title))
+                .put("stationId", req.optString("stationId")).put("arsId", req.optString("arsId"))
+            // 수정은 이 정류장의 노선만 바꾼다. 다른 정류장·역 검색은 숨긴다.
+            (root.getChildAt(0) as TextView).text = "노선 수정"
+            listOf(tabs, input, searchBtn).forEach { it.visibility = android.view.View.GONE }
+            loadRoutes(stop)
+        }
+    }
+
+    /** 노선 식별 키(노선 ID + 정류장 순번). 검색 결과 항목과 저장된 요청을 같은 기준으로 비교한다. */
+    private fun routeKey(o: JSONObject) =
+        if (o.has("busRouteId")) "${o.optString("busRouteId")}/${o.optInt("staOrd")}" else "${o.optString("routeId")}/${o.optInt("staOrder")}"
+
+    private fun savedRouteKeys(): Set<String> {
+        val req = editing?.request ?: return emptySet()
+        val routes = req.optJSONArray("routes") ?: return setOf(routeKey(req))
+        return (0 until routes.length()).map { routeKey(routes.getJSONObject(it)) }.toSet()
     }
 
     private fun setMode(m: Mode) {
@@ -170,6 +199,9 @@ class SearchActivity : Activity() {
             show("${stop.optString("name")} · 탈 노선을 모두 고르세요")
             // 여러 개 고르면 한 즐겨찾기로 묶여 위젯 한 줄에 먼저 오는 버스를 보여준다.
             val picked = linkedSetOf<Int>()
+            val saved = savedRouteKeys()
+            val verb = if (editing != null) "수정" else "저장"
+            val label = { if (picked.isEmpty()) "노선을 고르세요" else "${picked.size}개 노선 $verb" }
             val saveBtn = button("노선을 고르세요", filled = true) {
                 if (picked.isNotEmpty()) saveBus(stop, picked.sorted().map { items.getJSONObject(it) })
             }
@@ -181,13 +213,18 @@ class SearchActivity : Activity() {
                 val check = text("", 20f, Ui.ACCENT, bold = true).apply { setPadding(dp(8), 0, dp(4), 0) }
                 // 노선 유형(시내·좌석 등)은 글자로 쓰지 않고 배지 색으로만 구분한다.
                 lateinit var row: android.view.View
-                row = lineRow(direction, null, LineColors.forKey(lineKey), trailing = check, badgeLabel = r.optString("routeName")) {
-                    if (!picked.remove(i)) picked.add(i)
+                val paint = {
                     val on = i in picked
                     check.text = if (on) "✓" else ""
                     row.background = rounded(if (on) Ui.SURFACE_HI else Ui.SURFACE, dp(16).toFloat())
-                    saveBtn.text = if (picked.isEmpty()) "노선을 고르세요" else "${picked.size}개 노선 저장"
+                    saveBtn.text = label()
                 }
+                row = lineRow(direction, null, LineColors.forKey(lineKey), trailing = check, badgeLabel = r.optString("routeName")) {
+                    if (!picked.remove(i)) picked.add(i)
+                    paint()
+                }
+                if (routeKey(r) in saved) picked.add(i)
+                paint()
                 addRow(row)
             }
         }
@@ -245,12 +282,14 @@ class SearchActivity : Activity() {
     // ---------- 공통 ----------
 
     private fun save(f: Favorite) {
-        if (WidgetStore.addFavorite(this, f)) {
+        val edit = editing
+        val ok = if (edit != null) WidgetStore.replaceFavorite(this, edit.id, f) else WidgetStore.addFavorite(this, f)
+        if (ok) {
             TransitWidgetProvider.renderAll(this)
             finish()
         } else {
             show(
-                if (WidgetStore.favorites(this).size >= WidgetStore.MAX_FAVORITES) "즐겨찾기는 ${WidgetStore.MAX_FAVORITES}개까지 저장할 수 있습니다. 목록에서 하나를 지운 뒤 다시 추가하세요."
+                if (edit == null && WidgetStore.favorites(this).size >= WidgetStore.MAX_FAVORITES) "즐겨찾기는 ${WidgetStore.MAX_FAVORITES}개까지 저장할 수 있습니다. 목록에서 하나를 지운 뒤 다시 추가하세요."
                 else "이미 저장한 즐겨찾기입니다.",
                 warn = true,
             )
