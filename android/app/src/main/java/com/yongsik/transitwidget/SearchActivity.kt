@@ -116,7 +116,7 @@ class SearchActivity : Activity() {
         busTab.setTextColor(if (m == Mode.BUS) Ui.BG else Ui.INK)
         subwayTab.background = rounded(if (m == Mode.SUBWAY) Ui.ACCENT else Ui.SURFACE_HI, dp(16).toFloat())
         subwayTab.setTextColor(if (m == Mode.SUBWAY) Ui.BG else Ui.INK)
-        input.hint = if (m == Mode.BUS) "정류장 이름 (예: 시험정류장)" else "역 이름 (예: 시험역)"
+        input.hint = if (m == Mode.BUS) "정류장 이름 (예: 서울역)" else "역 이름 (예: 강남)"
         results.removeAllViews()
         heading.text = ""
         showRecent()

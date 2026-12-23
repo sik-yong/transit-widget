@@ -7,7 +7,7 @@ const PROVIDERS = {
     url:
       "https://apis.data.go.kr/6410000/busarrivalservice/v2/getBusArrivalItemv2" +
       `?serviceKey=${encodeURIComponent(env.DATA_GO_KR_KEY)}` +
-      "&stationId=000000002&routeId=000000009&staOrder=38&format=json",
+      "&stationId=000000002&routeId=000000009&staOrder=38&format=json", // 키 확인용. 실제 정류소·노선 ID로 바꿔 쓴다
     summarize: (j) => {
       const h = j?.response?.msgHeader;
       const it = j?.response?.msgBody?.busArrivalItem;
@@ -42,7 +42,7 @@ const PROVIDERS = {
   seoulSubway: (env) => ({
     url:
       `http://swopenAPI.seoul.go.kr/api/subway/${encodeURIComponent(env.SEOUL_SUBWAY_KEY)}` +
-      `/json/realtimeStationArrival/0/5/${encodeURIComponent("시험역")}`,
+      `/json/realtimeStationArrival/0/5/${encodeURIComponent("서울")}`,
     summarize: (j) => ({
       code: j?.errorMessage?.code ?? j?.code,
       message: j?.errorMessage?.message ?? j?.message,

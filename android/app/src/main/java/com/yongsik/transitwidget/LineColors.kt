@@ -40,7 +40,7 @@ object LineColors {
 
     /**
      * 배지 글자. 버스는 노선 번호(제목 앞부분), 지하철은 짧은 호선 이름.
-     * 제목 형식: 버스 "시험노선 · 시험정류장", 지하철 "수인분당 · 시험역"
+     * 제목 형식: 버스 "150 · 서울역버스환승센터", 지하철 "수인분당 · 왕십리"
      */
     fun badge(lineKey: String, title: String): String =
         if (lineKey.startsWith("subway:")) SUBWAY_SHORT[lineKey.substringAfter(":")] ?: title.substringBefore(" · ")

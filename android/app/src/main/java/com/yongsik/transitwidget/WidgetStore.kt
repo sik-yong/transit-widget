@@ -249,7 +249,7 @@ object WidgetStore {
 
     /**
      * (큰 값, 보조 줄).
-     * 버스: `4분` / `종점A행 · 다음 21분`
+     * 버스: `4분` / `○○행 · 다음 21분`
      * 지하철: `2정거장 전` / `왕십리행 · 다음 인천행 7정거장 전` (열차마다 행선지가 다르므로 열차별로 표시)
      */
     private fun format(item: JSONObject, f: Favorite): Pair<String, String> {
