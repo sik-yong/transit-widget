@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 현재 상태
 
-앱 코드는 아직 없다. 기획 문서 `transit-widget-plan.md`와 실제 키 시험용 Worker `server/`(배포: `cd server && npx wrangler deploy`)가 있다. 빌드·린트·테스트 명령은 앱 프로젝트가 만들어지면 추가한다.
+앱 코드는 아직 없다. 기획 문서 `transit-widget-plan.md`와 실제 키 시험용 Worker `server/`(배포: `cd server && npm run deploy`. Worker 이름은 커밋 제외 파일 `server/.worker-name`, 앱의 서버 주소는 `android/local.properties`의 `transit.server`. 공개 저장소이므로 서버 주소를 커밋하지 않는다)가 있다. 빌드·린트·테스트 명령은 앱 프로젝트가 만들어지면 추가한다.
 
 ## 역할 분담
 

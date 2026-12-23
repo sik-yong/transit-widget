@@ -13,3 +13,6 @@ android/app/build/
 android/local.properties
 android/.idea/
 *.iml
+
+# 배포 Worker 이름(= 서버 주소). 공개 저장소에 두지 않는다.
+server/.worker-name

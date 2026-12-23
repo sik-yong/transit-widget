@@ -7,7 +7,8 @@ import java.net.URLEncoder
 
 /** 베타 서버(Cloudflare Workers) 호출. 공공 API 키는 서버에만 있다. 네트워크 스레드에서 호출할 것. */
 object Api {
-    const val SERVER = "https://transit-widget-keytest.transit-widget-server.workers.dev"
+    /** android/local.properties의 transit.server 값(빌드 때 주입). */
+    val SERVER: String = BuildConfig.SERVER
 
     fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
 

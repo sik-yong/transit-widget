@@ -88,13 +88,15 @@ transit-widget-plan.md   기획 문서
 cd server
 npm install
 npx wrangler login
-npx wrangler secret put DATA_GO_KR_KEY      # 공공데이터포털 키
-npx wrangler secret put SEOUL_SUBWAY_KEY    # 서울 실시간 지하철 키
-npx wrangler deploy
+echo -n "tw-$(openssl rand -hex 6)" > .worker-name   # Worker 이름 = 서버 주소. 커밋 제외
+npx wrangler secret put DATA_GO_KR_KEY   --name "$(cat .worker-name)"   # 공공데이터포털 키
+npx wrangler secret put SEOUL_SUBWAY_KEY --name "$(cat .worker-name)"   # 서울 실시간 지하철 키
+npm run deploy
 ```
+- 서버 주소는 `https://<Worker 이름>.<계정 workers.dev 하위 도메인>.workers.dev`입니다. 서버에 인증이 없으므로 주소를 저장소에 올리지 않습니다.
 
 **3. 앱 빌드**
-- `android/app/src/main/java/com/yongsik/transitwidget/Api.kt`의 `SERVER`를 배포한 서버 주소로 바꿉니다.
+- `android/local.properties`(커밋 제외)에 `transit.server=https://...`로 서버 주소를 적습니다. 빌드할 때 앱에 들어갑니다.
 ```bash
 cd android
 ./gradlew assembleDebug
@@ -105,7 +107,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ## 릴리스
 
-[Releases](../../releases)에 디버그 서명 APK를 올립니다. 개인용이라 Play 스토어에는 올리지 않습니다. 설치하려면 휴대폰에서 "출처를 알 수 없는 앱 설치"를 허용해야 합니다.
+[Releases](../../releases)에는 버전별 변경 내용만 적고 APK는 올리지 않습니다. APK 안에 서버 주소가 들어가기 때문입니다. 개인용이라 Play 스토어에도 올리지 않으며, 위 "직접 실행하기"대로 빌드해 설치합니다.
 
 ## 데이터 출처
 

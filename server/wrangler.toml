@@ -1,4 +1,5 @@
-name = "transit-widget-keytest"
+# 실제 배포 이름은 .worker-name(커밋 제외)에서 읽는다: npm run deploy
+name = "transit-widget"
 main = "src/index.js"
 compatibility_date = "2026-11-01"
 workers_dev = true

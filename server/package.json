@@ -2,7 +2,7 @@
   "name": "transit-widget-server",
   "private": true,
   "scripts": {
-    "deploy": "wrangler deploy",
+    "deploy": "wrangler deploy --name \"$(cat .worker-name)\"",
     "dev": "wrangler dev"
   },
   "devDependencies": {
